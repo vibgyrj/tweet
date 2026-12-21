@@ -64,8 +64,8 @@
 
     async function fetchAndDownload(user, statusId) {
       try {
-        // Free public FxTwitter API (supports CORS directly in browser)
-        const apiUrl = `https://fxtwitter.com{user}/status/${statusId}`;
+        // FxTwitter API supports CORS directly in the browser
+        const apiUrl = `https://api.fxtwitter.com/${user}/status/${statusId}`;
         const response = await fetch(apiUrl);
         if (!response.ok) throw new Error('Post not found or private.');
 
