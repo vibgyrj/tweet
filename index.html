@@ -22,62 +22,83 @@
       box-sizing: border-box;
     }
     .status { font-size: 1.2rem; margin-bottom: 1rem; font-weight: 600; }
-    .sub { color: #71767b; font-size: 0.9rem; word-break: break-all; }
+    .sub { color: #71767b; font-size: 0.9rem; word-break: break-all; max-width: 400px; }
+    a.btn {
+      display: none;
+      margin-top: 20px;
+      background: #1d9bf0;
+      color: #fff;
+      text-decoration: none;
+      padding: 12px 24px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
 
   <div class="status" id="status">Ready to receive shared links...</div>
-  <div class="sub" id="details">Install this page to your Home Screen to use via Android Share.</div>
+  <div class="sub" id="details">Share any X/Twitter video post to this app.</div>
+  <a class="btn" id="manualBtn" href="#" download>Tap to Download Video</a>
 
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/tweet/sw.js', { scope: '/tweet/' })
-        .then(() => console.log('SW registered'))
-        .catch((err) => {
-          document.getElementById('details').innerText = 'SW Error: ' + err.message;
-        });
+      navigator.serviceWorker.register('/tweet/sw.js', { scope: '/tweet/' });
     }
 
     window.addEventListener('DOMContentLoaded', () => {
       const params = new URLSearchParams(window.location.search);
       const sharedText = params.get('url') || params.get('text') || '';
-      const urlMatch = sharedText.match(/https?:\/\/(www\.)?(twitter\.com|x\.com)\/\S+/i);
+      
+      // Match username and status ID from twitter.com or x.com links
+      const match = sharedText.match(/(?:twitter\.com|x\.com)\/([^\/]+)\/status\/(\d+)/i);
 
-      if (urlMatch) {
-        const tweetUrl = urlMatch[0];
+      if (match) {
+        const user = match[1];
+        const statusId = match[2];
         document.getElementById('status').innerText = 'Fetching highest quality video...';
-        document.getElementById('details').innerText = tweetUrl;
-        fetchAndDownload(tweetUrl);
+        document.getElementById('details').innerText = `Post ID: ${statusId}`;
+        fetchAndDownload(user, statusId);
       }
     });
 
-    async function fetchAndDownload(tweetUrl) {
-      const API_ENDPOINT = 'https://your-backend-api.workers.dev/api/twitter';
-
+    async function fetchAndDownload(user, statusId) {
       try {
-        const response = await fetch(`${API_ENDPOINT}?url=${encodeURIComponent(tweetUrl)}`);
+        // Free public FxTwitter API (supports CORS directly in browser)
+        const apiUrl = `https://fxtwitter.com{user}/status/${statusId}`;
+        const response = await fetch(apiUrl);
+        if (!response.ok) throw new Error('Post not found or private.');
+
         const data = await response.json();
+        const videos = data?.tweet?.media?.videos;
 
-        const mp4Variants = data.variants
-          .filter(v => v.content_type === 'video/mp4')
-          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-
-        if (mp4Variants.length === 0) {
-          throw new Error('No MP4 video found in this post.');
+        if (!videos || videos.length === 0) {
+          throw new Error('No video found in this post.');
         }
 
-        const highestQualityUrl = mp4Variants[0].url;
-        document.getElementById('status').innerText = 'Starting download...';
+        // FxTwitter returns the highest-resolution MP4 by default
+        const videoUrl = videos[0].url;
+        document.getElementById('status').innerText = 'Downloading video...';
+        document.getElementById('details').innerText = `${videos[0].width}x${videos[0].height} MP4`;
+
+        // Show manual fallback button just in case browser blocks auto-download
+        const manualBtn = document.getElementById('manualBtn');
+        manualBtn.href = videoUrl;
+        manualBtn.style.display = 'inline-block';
+
+        // Fetch as Blob to force instant file download instead of opening video player
+        const vidRes = await fetch(videoUrl);
+        const blob = await vidRes.blob();
+        const blobUrl = URL.createObjectURL(blob);
 
         const a = document.createElement('a');
-        a.href = highestQualityUrl;
-        a.download = `x_video_${Date.now()}.mp4`;
+        a.href = blobUrl;
+        a.download = `x_video_${statusId}.mp4`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
 
-        document.getElementById('status').innerText = 'Download triggered!';
+        document.getElementById('status').innerText = 'Download Complete!';
       } catch (err) {
         document.getElementById('status').innerText = 'Error fetching video';
         document.getElementById('details').innerText = err.message;
