@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quick X Video Downloader</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f1419;
+      color: #ffffff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+      text-align: center;
+      padding: 20px;
+    }
+    .status { font-size: 1.2rem; margin-bottom: 1rem; }
+    .sub { color: #71767b; font-size: 0.9rem; word-break: break-all; }
+  </style>
+</head>
+<body>
+
+  <div class="status" id="status">Ready to receive shared links...</div>
+  <div class="sub" id="details">Install this page to your Home Screen to use via Android Share.</div>
+
+  <script>
+    // 1. Register Service Worker
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js');
+    }
+
+    // 2. Parse incoming Share Target parameters
+    window.addEventListener('DOMContentLoaded', () => {
+      const params = new URLSearchParams(window.location.search);
+      const sharedText = params.get('url') || params.get('text') || '';
+      
+      // Extract X/Twitter URL from shared text
+      const urlMatch = sharedText.match(/https?:\/\/(www\.)?(twitter\.com|x\.com)\/\S+/i);
+
+      if (urlMatch) {
+        const tweetUrl = urlMatch[0];
+        document.getElementById('status').innerText = 'Fetching highest quality video...';
+        document.getElementById('details').innerText = tweetUrl;
+        fetchAndDownload(tweetUrl);
+      }
+    });
+
+    // 3. Fetch video variants and trigger automatic download
+    async function fetchAndDownload(tweetUrl) {
+      // Replace with your own Cloudflare Worker / backend API URL
+      const API_ENDPOINT = 'https://workers.dev';
+
+      try {
+        const response = await fetch(`${API_ENDPOINT}?url=${encodeURIComponent(tweetUrl)}`);
+        const data = await response.json();
+
+        // Expecting an array of video variants: [{ url: '...', bitrate: 2176000, content_type: 'video/mp4' }]
+        const mp4Variants = data.variants
+          .filter(v => v.content_type === 'video/mp4')
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+
+        if (mp4Variants.length === 0) {
+          throw new Error('No MP4 video found in this post.');
+        }
+
+        const highestQualityUrl = mp4Variants[0].url;
+        document.getElementById('status').innerText = 'Starting download...';
+
+        // Trigger download
+        const a = document.createElement('a');
+        a.href = highestQualityUrl;
+        a.download = `x_video_${Date.now()}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+
+        document.getElementById('status').innerText = 'Download triggered!';
+      } catch (err) {
+        document.getElementById('status').innerText = 'Error fetching video';
+        document.getElementById('details').innerText = err.message;
+      }
+    }
+  </script>
+</body>
+</html>
