@@ -1,19 +1,21 @@
 {
-  "name": "Quick X Downloader",
+  "name": "Tweet",
   "short_name": "XDL",
-  "start_url": "/your-repo-name/index.html",
+  "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#000000",
   "theme_color": "#1d9bf0",
   "icons": [
     {
-      "src": "icon.png",
+      "src": "./icon.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ],
   "share_target": {
-    "action": "/your-repo-name/index.html",
+    "action": "./index.html",
     "method": "GET",
     "params": {
       "title": "title",
