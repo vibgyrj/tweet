@@ -51,11 +51,12 @@
       const sharedText = params.get('url') || params.get('text') || '';
       
       // Match username and status ID from twitter.com or x.com links
-      const match = sharedText.match(/(?:twitter\.com|x\.com)\/([^\/]+)\/status\/(\d+)/i);
+      const match = sharedText.match(/(?:twitter\.com|x\.com)\/(?:#!\/)?([^\/]+)\/status\/(\d+)/i)
+        || sharedText.match(/(?:twitter\.com|x\.com)\/i\/(?:web|status)\/(\d+)/i);
 
       if (match) {
-        const user = match[1];
-        const statusId = match[2];
+        const user = match[1] && !/^\d+$/.test(match[1]) ? match[1] : 'i';
+        const statusId = /^\d+$/.test(match[1]) ? match[1] : match[2];
         document.getElementById('status').innerText = 'Fetching highest quality video...';
         document.getElementById('details').innerText = `Post ID: ${statusId}`;
         fetchAndDownload(user, statusId);
@@ -65,8 +66,11 @@
     async function fetchAndDownload(user, statusId) {
       try {
         // FxTwitter API supports CORS directly in the browser
-        const apiUrl = `https://api.fxtwitter.com/${user}/status/${statusId}`;
+        const apiUrl = `https://api.fxtwitter.com/${encodeURIComponent(user)}/status/${encodeURIComponent(statusId)}`;
         const response = await fetch(apiUrl);
+        if (response.status === 401 || response.status === 403) {
+          throw new Error('Permission denied while fetching the post. Make sure the post is public.');
+        }
         if (!response.ok) throw new Error('Post not found or private.');
 
         const data = await response.json();
@@ -76,29 +80,48 @@
           throw new Error('No video found in this post.');
         }
 
-        // FxTwitter returns the highest-resolution MP4 by default
-        const videoUrl = videos[0].url;
+        // FxTwitter may list variants in different resolutions.
+        const video = videos.reduce((best, current) => {
+          const bestScore = (best?.width || 0) * (best?.height || 0);
+          const currentScore = (current?.width || 0) * (current?.height || 0);
+          return currentScore > bestScore ? current : best;
+        }, videos[0]);
+        const videoUrl = video.url;
         document.getElementById('status').innerText = 'Downloading video...';
-        document.getElementById('details').innerText = `${videos[0].width}x${videos[0].height} MP4`;
+        document.getElementById('details').innerText = `${video.width || '?'}x${video.height || '?'} MP4`;
 
         // Show manual fallback button just in case browser blocks auto-download
         const manualBtn = document.getElementById('manualBtn');
         manualBtn.href = videoUrl;
+        manualBtn.rel = 'noopener';
         manualBtn.style.display = 'inline-block';
 
-        // Fetch as Blob to force instant file download instead of opening video player
-        const vidRes = await fetch(videoUrl);
-        const blob = await vidRes.blob();
-        const blobUrl = URL.createObjectURL(blob);
+        try {
+          // Fetch as Blob when permitted; direct-link fallback is always available above.
+          const vidRes = await fetch(videoUrl, { referrerPolicy: 'no-referrer' });
+          if (vidRes.status === 401 || vidRes.status === 403) {
+            throw new Error('Permission denied while downloading the video.');
+          }
+          if (!vidRes.ok) throw new Error(`Video download returned HTTP ${vidRes.status}.`);
 
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = `x_video_${statusId}.mp4`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+          const blob = await vidRes.blob();
+          if (!blob.size) throw new Error('The video response was empty.');
 
-        document.getElementById('status').innerText = 'Download Complete!';
+          const blobUrl = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = `x_video_${statusId}.mp4`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+
+          document.getElementById('status').innerText = 'Download Complete!';
+        } catch (downloadErr) {
+          document.getElementById('status').innerText = 'Tap the button to download';
+          document.getElementById('details').innerText =
+            'Browser restrictions blocked automatic download. Use the direct video link.';
+        }
       } catch (err) {
         document.getElementById('status').innerText = 'Error fetching video';
         document.getElementById('details').innerText = err.message;
